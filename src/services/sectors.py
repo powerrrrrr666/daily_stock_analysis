@@ -650,6 +650,30 @@ def _etf_detail(code: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def _watch_action(price: float, ma5: Optional[float], ma20: Optional[float],
+                  support: Optional[float], resistance: Optional[float],
+                  digits: int = 3) -> str:
+    """已清仓的品种，回答「什么时候买回」。
+
+    和持仓的「补仓」不是一回事：补仓是在下跌里摊成本，买回是重新建仓，
+    所以这里只看趋势有没有修复，不谈成本摊薄。
+    """
+    if not price:
+        return ""
+    d = digits
+    if ma20 and price < ma20:
+        return (f"还没到买点：现价 {price:.{d}f} 在 MA20（{ma20:.{d}f}）下方，"
+                f"等站上 {ma20:.{d}f} 再考虑买回")
+    if ma20 and price >= ma20:
+        gap = (price / ma20 - 1) * 100
+        if gap >= 8:
+            return (f"已站上 MA20（{ma20:.{d}f}）但高出 {gap:.1f}%，追进去容易吃回撤——"
+                    f"等回踩 {ma20:.{d}f} 附近再买")
+        return (f"站稳 MA20（{ma20:.{d}f}，+{gap:.1f}%），可以小仓分批买回；"
+                f"跌破 {ma20:.{d}f} 就撤")
+    return "均线数据不足，等走势明朗再说"
+
+
 def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """ETF 持仓 → 补仓判断 + 走势预判 + 做T建议 + 接下来怎么做。
 
@@ -669,7 +693,8 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
             if not detail:
                 continue
             cost = float(info.get("cost") or 0)
-            shares = info.get("shares")
+            shares = info.get("shares") or 0
+            watching = shares <= 0      # 已清仓，只跟踪买点，不算盈亏
             if cost <= 0:
                 continue
 
@@ -691,32 +716,44 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                 "resistance": resistance,
             }
 
-            evaluated = _evaluate(price, cost, market["ma5"], market["ma10"],
-                                  market["ma20"], market["support"],
-                                  market["resistance"], digits=ETF_DIGITS,
-                                  min_loss=ETF_MIN_LOSS_FOR_ADD)
+            if watching:
+                # 已清仓的品种算浮盈亏没有意义，直接给「什么时候买回」
+                watched = _watch_action(price, market["ma5"], market["ma20"],
+                                        market["support"], market["resistance"],
+                                        digits=ETF_DIGITS)
+                evaluated = {"state": "👀 观察中", "reason": watched,
+                             "pnl_pct": None, "dist_support": None}
+            else:
+                evaluated = _evaluate(price, cost, market["ma5"], market["ma10"],
+                                      market["ma20"], market["support"],
+                                      market["resistance"], digits=ETF_DIGITS,
+                                      min_loss=ETF_MIN_LOSS_FOR_ADD)
             forecast = _forecast_one(price, market, digits=ETF_DIGITS)
-            t_plan = _t_plan_one(price, cost, market, shares,
-                                 digits=ETF_DIGITS,
-                                 min_amp=ETF_MIN_AMPLITUDE_FOR_T,
-                                 surge_pct=ETF_SURGE_PCT, unit="份")
-            next_action = build_next_action(
-                evaluated.get("state", ""), price, market["ma5"],
-                market["support"], market["resistance"], None, digits=ETF_DIGITS)
 
-            t_line = ""
-            if t_plan.get("side") == "high" and t_plan.get("sell_at") and t_plan.get("buy_at"):
-                t_line = (f"先卖 **{t_plan['sell_at']}** → 回落到 **{t_plan['buy_at']}** 买回，"
-                          f"成本约降 **{t_plan['saving']} 元/份**")
-            elif t_plan.get("side") == "low" and t_plan.get("buy_at") and t_plan.get("sell_at"):
-                t_line = (f"先买 **{t_plan['buy_at']}** → 反弹到 **{t_plan['sell_at']}** 卖出，"
-                          f"成本约降 **{t_plan['saving']} 元/份**")
-
-            # 止盈目标用 20 日高点（不是近 5 日高）——做T看短线，止盈要看向上的空间
-            tp = _take_profit_one(
-                price, cost, market, shares, digits=ETF_DIGITS, unit="份",
-                min_gain=TP_MIN_GAIN_ETF, resistance=detail.get("high20"),
-            )
+            if watching:
+                # 已清仓：不做补仓、做T、止盈，只回答「什么时候能买回」
+                t_plan, tp, t_line = {"verdict": "—", "reason": "", "side": None}, {}, ""
+                next_action = evaluated["reason"]
+            else:
+                t_plan = _t_plan_one(price, cost, market, shares,
+                                     digits=ETF_DIGITS,
+                                     min_amp=ETF_MIN_AMPLITUDE_FOR_T,
+                                     surge_pct=ETF_SURGE_PCT, unit="份")
+                next_action = build_next_action(
+                    evaluated.get("state", ""), price, market["ma5"],
+                    market["support"], market["resistance"], None, digits=ETF_DIGITS)
+                t_line = ""
+                if t_plan.get("side") == "high" and t_plan.get("sell_at") and t_plan.get("buy_at"):
+                    t_line = (f"先卖 **{t_plan['sell_at']}** → 回落到 **{t_plan['buy_at']}** 买回，"
+                              f"成本约降 **{t_plan['saving']} 元/份**")
+                elif t_plan.get("side") == "low" and t_plan.get("buy_at") and t_plan.get("sell_at"):
+                    t_line = (f"先买 **{t_plan['buy_at']}** → 反弹到 **{t_plan['sell_at']}** 卖出，"
+                              f"成本约降 **{t_plan['saving']} 元/份**")
+                # 止盈目标用 20 日高点（做T看短线，止盈要看向上的空间）
+                tp = _take_profit_one(
+                    price, cost, market, shares, digits=ETF_DIGITS, unit="份",
+                    min_gain=TP_MIN_GAIN_ETF, resistance=detail.get("high20"),
+                )
 
             etf_name = info.get("name") or detail.get("name") or code
             try:
@@ -730,10 +767,12 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                 "name": etf_name,
                 "cost": cost,
                 "shares": shares,
+                "watching": watching,
                 "price": price,
                 "pct": detail.get("pct"),
-                "pnl_pct": round((price / cost - 1) * 100, 2),
-                "pnl_amount": round((price - cost) * shares, 2) if shares else None,
+                "pnl_pct": None if watching else round((price / cost - 1) * 100, 2),
+                "pnl_amount": (None if watching or not shares
+                               else round((price - cost) * shares, 2)),
                 # 补仓判断（与个股同源）
                 "state": evaluated.get("state") or "⚪ 数据不足",
                 "reason": evaluated.get("reason") or "",
