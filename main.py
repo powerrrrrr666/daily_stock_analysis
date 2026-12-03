@@ -732,6 +732,20 @@ def _save_reused_market_review_report(
     region: str,
 ) -> None:
     body = str(market_report or "").strip()
+
+    # 2026-12-03：复用大盘上下文的分支也要走短线复盘替换。
+    # 上一次只改了 run_market_review，但当天已经跑过复盘时走的是这里，
+    # 结果替换没生效，推出去还是旧的 LLM 复盘。
+    try:
+        from src.services.debrief import render_debrief_markdown
+
+        _debrief_md = render_debrief_markdown()
+        if _debrief_md:
+            body = _debrief_md
+            logger.info("[MarketReview] action=debrief_override_reused chars=%s", len(body))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("短线复盘渲染失败（复用分支）：%s: %s", type(exc).__name__, exc)
+
     if not body:
         return
     title = (
@@ -739,7 +753,8 @@ def _save_reused_market_review_report(
         if str(getattr(config, "report_language", "zh")).strip().lower() == "en"
         else "# 🎯 大盘复盘"
     )
-    if not any(body.startswith(item) for item in ("# 🎯 大盘复盘", "# 🎯 Market Review")):
+    if not any(body.startswith(item) for item in ("# 🎯 大盘复盘", "# 🎯 Market Review",
+                                                  "# 🎯 短线复盘")):
         body = f"{title}\n\n{body}"
     try:
         date_str = datetime.now().strftime('%Y%m%d')
