@@ -314,6 +314,25 @@ def run_market_review(
                 market_review_payload,
                 review_report=review_report,
             )
+
+            # 2026-12-03 用户要求：把「大盘复盘」换成七段式短线复盘。
+            # 只在真正输出报告时替换（save_report_file=True），
+            # 生成「大盘环境上下文」给个股分析用的那条路径不动，避免污染输入。
+            if save_report_file:
+                try:
+                    from src.services.debrief import render_debrief_markdown
+
+                    _debrief_md = render_debrief_markdown()
+                    if _debrief_md:
+                        markdown_report = _debrief_md
+                        logger.info(
+                            "[MarketReview] component=market_review action=debrief_override "
+                            "chars=%s", len(_debrief_md),
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("短线复盘渲染失败，保留原大盘复盘：%s: %s",
+                                   type(exc).__name__, exc)
+
             if save_report_file:
                 # 保存报告到文件
                 date_str = datetime.now().strftime('%Y%m%d')
