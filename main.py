@@ -1051,6 +1051,22 @@ def run_full_analysis(
             )
             if can_skip_market_review:
                 market_report = market_context_full_report or market_context_summary
+
+                # 2026-12-03：这里才是合并推送真正用的变量。
+                # 只在 _save_reused_market_review_report 内部替换，只会改到落盘的文件，
+                # 推送内容仍然是旧的 —— 前两次没生效就是这个原因。
+                try:
+                    from src.services.debrief import render_debrief_markdown
+
+                    _debrief_md = render_debrief_markdown()
+                    if _debrief_md:
+                        market_report = _debrief_md
+                        logger.info("[MarketReview] action=debrief_override_push chars=%s",
+                                    len(_debrief_md))
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("短线复盘渲染失败（推送分支）：%s: %s",
+                                   type(exc).__name__, exc)
+
                 logger.info(
                     "复盘上下文可复用，跳过重复大盘复盘并复用上下文内容。"
                 )
