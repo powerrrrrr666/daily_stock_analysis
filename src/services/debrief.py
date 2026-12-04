@@ -252,7 +252,9 @@ def _main_line(clusters: List[Dict[str, Any]]) -> Dict[str, Any]:
     pure_first = [c for c in clusters if c["multi"] == 0]
 
     main = with_ladder[0] if with_ladder else None
-    pseudo = pure_first[0] if pure_first else None
+    # 伪主线要有点规模才叫「批量扩散」。今天只有 2 家首板也叫伪主线，
+    # 等于把杂毛方向抬到主线的对立面，反而误导。
+    pseudo = next((c for c in pure_first if c["count"] >= 8), None)
     return {"main": main, "pseudo": pseudo, "with_ladder": with_ladder}
 
 
@@ -302,7 +304,7 @@ def _changes(today_up: int, yest_up: int, today_max: int, yest_max: int,
 
 
 def _plan(main: Optional[Dict[str, Any]], pseudo: Optional[Dict[str, Any]],
-          ladder: Dict[str, Any]) -> Tuple[List[str], str]:
+          ladder: Dict[str, Any], limit_up: int = 60) -> Tuple[List[str], str]:
     """次日条件化预案。必须是「如果……则……」句式。"""
     plan: List[str] = []
     top = ladder.get("top_name")
@@ -314,7 +316,8 @@ def _plan(main: Optional[Dict[str, Any]], pseudo: Optional[Dict[str, Any]],
         plan.append(f"若 {top} 竞价维持红盘，可留观察仓；低开超 5% 则空仓等待")
     if pseudo:
         plan.append(f"{pseudo['name']}首板不加仓——没有连板承接的方向，第二天通常不给溢价")
-    plan.append("一票否决：昨日连板股出现跌停，或涨停家数跌破 60 家，当天不做新开仓")
+    guard = max(20, int(limit_up * 0.7))
+    plan.append(f"一票否决：昨日连板股出现跌停，或涨停家数跌破 {guard} 家，当天不做新开仓")
 
     stage = ""
     return plan, stage
@@ -323,7 +326,11 @@ def _plan(main: Optional[Dict[str, Any]], pseudo: Optional[Dict[str, Any]],
 def _position_rule(stage: str, limit_up: int, limit_dn: int) -> str:
     base = {"主升": "7 成", "修复": "5 成", "高位震荡": "3 成",
             "分歧": "3 成", "退潮/冰点": "2 成"}.get(stage, "3 成")
-    return f"总仓位不超过 {base}；若涨停家数跌破 60 家或跌停增至 30 家以上，再降一半"
+    # 警戒线跟着当日实际水平走。写死 60 家的话，涨停只有 27 家时这句话
+    # 永远成立，等于没给条件。
+    guard = max(20, int(limit_up * 0.7))
+    return (f"总仓位不超过 {base}；若涨停家数再跌破 {guard} 家，"
+            f"或跌停增至 {max(30, limit_dn * 2)} 家以上，再降一半")
 
 
 def _checklist(ladder: Dict[str, Any], main: Optional[Dict[str, Any]],
@@ -332,7 +339,7 @@ def _checklist(ladder: Dict[str, Any], main: Optional[Dict[str, Any]],
     items = [f"{top} 竞价未低开超过 3%"]
     if main:
         items.append(f"{main['name']} 开盘半小时内出现新首板")
-    items.append(f"涨停家数维持在 {max(60, int(limit_up * 0.8))} 家以上")
+    items.append(f"涨停家数维持在 {max(20, int(limit_up * 0.8))} 家以上")
     items.append("昨日连板股无跌停")
     if pseudo:
         items.append(f"{pseudo['name']} 未出现集体炸板")
@@ -372,7 +379,7 @@ def build_debrief(today: Optional[str] = None) -> Dict[str, Any]:
 
     main = lines.get("main")
     pseudo = lines.get("pseudo")
-    plan, _ = _plan(main, pseudo, ladder)
+    plan, _ = _plan(main, pseudo, ladder, len(zt_today))
 
     return {
         "date": t,
@@ -413,7 +420,7 @@ def render_debrief_markdown(today: Optional[str] = None) -> str:
     L: List[str] = []
     L.append("# 🎯 短线复盘")
     L.append("")
-    L.append(f"## {d['date'][:4]}-{d['date'][4:6]}-{d['date'][6:]} 收盘复盘")
+    L.append(f"## {d['date'][:4]}-{d['date'][4:6]}-{d['date'][6:]} 复盘")
     L.append("")
 
     # 一、大盘环境
@@ -458,6 +465,8 @@ def render_debrief_markdown(today: Optional[str] = None) -> str:
     if pseudo:
         L.append(f"- **伪主线：{pseudo['name']}**　{pseudo['count']} 家涨停但**全是首板**，"
                  f"无连板梯队承接——**不参与**")
+    if not main and not pseudo:
+        L.append("- **今日无明确主线**——涨停分散在多个方向，没有任何板块形成连板梯队，属于无主线状态")
     others = [c for c in (d.get("clusters") or []) if c["name"] not in
               {(main or {}).get("name"), (pseudo or {}).get("name")}][:3]
     if others:
