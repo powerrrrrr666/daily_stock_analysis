@@ -74,7 +74,9 @@ Return **only** a JSON object:
   "capital_flow_signal": "inflow|outflow|neutral|not_available",
   "key_news": [
     {"title": "...", "impact": "positive|negative|neutral"}
-  ]
+  ],
+  "today_driver": "一句话说清今天涨/跌由什么驱动。必须区分四类：①个股消息驱动 ②板块联动 ③大盘拖累/带动 ④无明显驱动（纯资金行为）。有具体消息就点名（哪条公告/新闻），没有就直说「无个股消息，跟跌板块」。禁止拿长期逻辑（技术壁垒、行业景气）回答今天的涨跌。",
+  "next_catalyst": "未来 3-5 天最值得盯的一件事（公告日期/政策窗口/事件节点），没有就写「无明确催化」"
 }
 """
 

@@ -87,6 +87,10 @@ class Intelligence(BaseModel):
     positive_catalysts: Optional[List[str]] = None
     earnings_outlook: Optional[str] = None
     sentiment_summary: Optional[str] = None
+    # 今天涨/跌的直接原因（区别于 positive_catalysts 里的长期逻辑）
+    today_driver: Optional[str] = None
+    # 未来 3-5 天要盯的事
+    next_catalyst: Optional[str] = None
 
 
 class SniperPoints(BaseModel):
