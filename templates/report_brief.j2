@@ -146,9 +146,16 @@
 {%- if va.get('volume_meaning') %}{% set _ = bullets.append('- **量能**：换手 ' ~ (va.get('turnover_rate') or 'N/A') ~ '%，' ~ clip(va.get('volume_meaning'), 60)) %}{% elif va.get('turnover_rate') %}{% set _ = bullets.append('- **量能**：换手率 ' ~ va.get('turnover_rate') ~ '%') %}{% endif %}
 {#- 当日驱动优先：先回答「今天为什么涨/跌」，再讲长期逻辑。
     2026-12-04 用户指出：光列「技术壁垒、业务推进顺利」这类长期利好，
-    解释不了当天跌 4% 到底是被什么砸的。 -#}
+    解释不了当天跌 4% 到底是被什么砸的。
+    LLM 那边新增字段没生效，所以这里用兜底规则：
+    从 risk_alerts 里挑出带「当日日期」的条目——那通常就是当天的直接原因。 -#}
+{%- set _today = report_date[:4] ~ '-' ~ report_date[4:6] ~ '-' ~ report_date[6:] %}
+{%- set _today_risks = [] %}
+{%- for a in (intel.get('risk_alerts') or []) %}{% if _today in a and (e.stock_name in a or '下跌' in a or '上涨' in a or '跌' in a) %}{% set _ = _today_risks.append(a) %}{% endif %}{% endfor %}
 {%- if intel.get('today_driver') %}
 {%- set _ = bullets.append('- **今日驱动**：' ~ clip(intel.get('today_driver'), 120)) %}
+{%- elif _today_risks %}
+{%- set _ = bullets.append('- **今日驱动**：' ~ clip(_today_risks[0], 120)) %}
 {%- endif %}
 {%- if intel.get('next_catalyst') %}
 {%- set _ = bullets.append('- **未来催化**：' ~ clip(intel.get('next_catalyst'), 100)) %}
@@ -157,7 +164,8 @@
 {%- for c in (intel.get('positive_catalysts') or [])[:2] %}{% set _ = pos_items.append(clip(c, 55)) %}{% endfor %}
 {%- if pos_items %}{% set _ = bullets.append('- **背景利好**：' ~ pos_items|join('；')) %}{% endif %}
 {%- set risk_items = [] %}
-{%- for a in (intel.get('risk_alerts') or [])[:2] %}{% set _ = risk_items.append(clip(a, 55)) %}{% endfor %}
+{%- set _skip = _today_risks[0] if _today_risks else '' %}
+{%- for a in (intel.get('risk_alerts') or []) if a != _skip %}{% if risk_items|length < 2 %}{% set _ = risk_items.append(clip(a, 55)) %}{% endif %}{% endfor %}
 {%- if risk_items %}{% set _ = bullets.append('- **背景风险**：' ~ risk_items|join('；')) %}{% endif %}
 {%- set earn = intel.get('earnings_outlook') %}
 {%- set ns = namespace(earn_missing=false) %}
