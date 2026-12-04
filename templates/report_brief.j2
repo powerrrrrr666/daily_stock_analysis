@@ -44,24 +44,22 @@
 {%- for x in etf_rows %}
 {%- if x.watching %}
 - **{{ x.name }} {{ x.code }}**　👀 **已清仓 · 观察中**{% if x.pct is not none %}　今日 {{ '%+.2f'|format(x.pct) }}%{% endif %}　现价 {{ '%.3f'|format(x.price) }}（原成本 {{ '%.3f'|format(x.cost) }}）
-  - 🎯 **买回点**：{{ x.next_action }}
 {%- else %}
 - **{{ x.name }} {{ x.code }}**{% if x.pct is not none %}　今日 {{ '%+.2f'|format(x.pct) }}%{% endif %}　{{ '%.3f'|format(x.cost) }}→{{ '%.3f'|format(x.price) }}（**{{ '%+.2f'|format(x.pnl_pct) }}%**{% if x.pnl_amount is not none %}，**{{ '%+.2f'|format(x.pnl_amount) }} 元**{% endif %}）{% if x.shares %}　{{ x.shares|int }}份{% endif %}　→ {{ x.next_action }}　｜ 补仓 {{ x.state }}　｜ 做T {{ x.t_verdict }}{% if x.t_line %}：{{ x.t_line }}{% endif %}
 {%- endif %}
-{%- if x.holdings_line %}
-  - 🧭 **装的是什么**：{{ x.holdings_line }}
+{%- if x.fc_basis %}
+  - 📊 **技术面**：{{ x.fc_basis }}
 {%- endif %}
-{%- if x.holdings_detail %}
-  - 📦 **主要持仓**：{{ x.holdings_detail }}
+{%- if x.mood_line %}
+  - 🌡 **情绪面**：{{ x.mood_line }}
 {%- endif %}
 {%- if x.news_line %}
-  - 📰 **在交易什么**：{{ x.news_line }}
+  - 📰 **消息面**：{{ x.news_line }}
 {%- endif %}
-{%- if x.thesis_line %}
-  - ⚖️ **方向**：{{ x.thesis_line }}
-{%- endif %}
-  - 📈 **走势**：{{ x.fc_bias }}　{{ x.fc_note }}{% if x.fc_basis %}（依据：{{ x.fc_basis }}）{% endif %}
-{%- if not x.watching %}
+  - 🎯 **走势**：{{ x.fc_bias }}　{{ x.fc_note }}
+{%- if x.watching %}
+  - 🎯 **买回点**：{{ x.next_action }}
+{%- else %}
   - 💰 **补仓**：{{ x.reason }}
   - 🔄 **做T**：{{ x.t_reason }}
   - {{ x.tp_state }}：{{ x.tp_line }}

@@ -650,6 +650,55 @@ def _etf_detail(code: str) -> Optional[Dict[str, Any]]:
     }
 
 
+def _match_sector(etf_name: str, sectors: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """给 ETF 找到对应的板块，用来取情绪面数据（涨跌家数、资金流）。
+
+    用名称模糊匹配：ETF 叫「半导体ETF鹏华」，板块叫「半导体」「芯片概念」都对得上。
+    匹配不到就返回 None，报告里说明「板块数据未覆盖」，不硬套。
+    """
+    from src.services.etf_profile import query_of
+
+    kw = query_of(etf_name)
+    if not kw:
+        return None
+    # 先精确，再包含。搜「半导体」时板块列表里可能只有「MCU芯片」，
+    # 直接模糊匹配会错配到无关细分，所以命中的要标「近似」，别让人以为
+    # 这就是半导体全板块。
+    for sec in sectors:
+        if (sec.get("name") or "") == kw:
+            sec["_exact"] = True
+            return sec
+    for sec in sectors:
+        name = sec.get("name") or ""
+        if kw in name or name in kw:
+            sec["_exact"] = False
+            return sec
+    # 退一步：芯片/半导体、算力/云计算 这类同义
+    alias = {"半导体": ("芯片", "集成电路"), "芯片": ("半导体",),
+             "算力": ("云计算", "数据中心"), "人工智能": ("AI", "算力")}
+    for alt in alias.get(kw, ()):
+        for sec in sectors:
+            if alt in (sec.get("name") or ""):
+                sec["_exact"] = False
+                return sec
+    return None
+
+
+def _mood_line(sec: Optional[Dict[str, Any]]) -> str:
+    """情绪面：板块涨跌家数 + 主力资金。"""
+    if not sec:
+        return ""
+    pct = sec.get("pct")
+    up, dn = sec.get("up") or 0, sec.get("dn") or 0
+    net = sec.get("net_inflow")
+    tag = "" if sec.get("_exact") else "（近似板块）"
+    parts = [f"{sec['name']}{tag}今日 {pct:+.2f}%，涨 {up} / 跌 {dn}"]
+    if net:
+        yi = net / 1e8
+        parts.append(f"主力净{'流入' if yi > 0 else '流出'} {abs(yi):.1f} 亿")
+    return "，".join(parts)
+
+
 def _watch_action(price: float, ma5: Optional[float], ma20: Optional[float],
                   support: Optional[float], resistance: Optional[float],
                   digits: int = 3) -> str:
@@ -685,6 +734,12 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
     from src.services.forecast import (_forecast_one, _t_plan_one, _take_profit_one,
                                        build_next_action, TP_MIN_GAIN_ETF)
     from src.services.positions import _evaluate
+
+    # 板块情绪只取一次，多只 ETF 共用
+    try:
+        _sector_pool = _fetch_from_tencent(60)
+    except Exception:  # noqa: BLE001
+        _sector_pool = []
 
     rows: List[Dict[str, Any]] = []
     for code, info in (etf_positions or {}).items():
@@ -791,7 +846,8 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                 "tp_price": tp.get("tp_price"),
                 "tp_line": tp.get("tp_line"),
                 "tp_reason": tp.get("tp_reason"),
-                # 底层资产画像（持仓 / 新闻 / 方向），任一缺失就少一行
+                # 三维度：技术面 / 情绪面 / 消息面
+                "mood_line": _mood_line(_match_sector(etf_name, _sector_pool)),
                 **thesis,
                 # 参考位
                 "ma5": market["ma5"],
