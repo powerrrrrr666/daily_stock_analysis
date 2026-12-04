@@ -151,7 +151,9 @@
     从 risk_alerts 里挑出带「当日日期」的条目——那通常就是当天的直接原因。 -#}
 {%- set _today = report_date[:4] ~ '-' ~ report_date[4:6] ~ '-' ~ report_date[6:] %}
 {%- set _today_risks = [] %}
-{%- for a in (intel.get('risk_alerts') or []) %}{% if _today in a and (e.stock_name in a or '下跌' in a or '上涨' in a or '跌' in a) %}{% set _ = _today_risks.append(a) %}{% endif %}{% endfor %}
+{#- 只认「消息面」的归因。技术面描述（跌破 MA5、收在全天最低）已经在
+    「今日走势」那一行讲过了，再拿来当驱动就是重复，也没回答「为什么」。 -#}
+{%- for a in (intel.get('risk_alerts') or []) %}{% if _today in a and ('大盘' in a or '板块' in a or '公告' in a or '消息' in a or '政策' in a or '减持' in a or '解禁' in a) %}{% set _ = _today_risks.append(a) %}{% endif %}{% endfor %}
 {%- if intel.get('today_driver') %}
 {%- set _ = bullets.append('- **今日驱动**：' ~ clip(intel.get('today_driver'), 120)) %}
 {%- elif _today_risks %}
