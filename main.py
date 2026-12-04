@@ -1165,11 +1165,32 @@ def run_full_analysis(
             )
             return _return_with_auto_backtest(False)
 
+        # 2026-12-04：最终推送前统一替换。
+        # 前面 1137-1140 行还有两处 market_report 赋值（review_result / 复用上下文），
+        # 会把之前替换的短线复盘覆盖回去 —— 这就是改了四次都没生效的原因。
+        # 放在这里，无论上游怎么赋值，送出去的都是短线复盘。
+        if market_report and should_run_market_review:
+            try:
+                from src.services.debrief import render_debrief_markdown
+
+                _final_md = render_debrief_markdown()
+                if _final_md:
+                    market_report = _final_md
+                    logger.info("[MarketReview] action=debrief_override_final chars=%s",
+                                len(_final_md))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("短线复盘渲染失败（最终推送前）：%s: %s",
+                               type(exc).__name__, exc)
+
         # Issue #190: 合并推送（个股+大盘复盘+每日推荐）
         if merge_notification and (results or market_report) and not args.no_notify:
             parts = []
             if market_report:
-                parts.append(f"# 📈 大盘复盘\n\n{market_report}")
+                # 短线复盘自带一级标题，不能再套「# 📈 大盘复盘」
+                if market_report.lstrip().startswith("# 🎯"):
+                    parts.append(market_report)
+                else:
+                    parts.append(f"# 📈 大盘复盘\n\n{market_report}")
             if results:
                 dashboard_content = pipeline.notifier.generate_aggregate_report(
                     results,
