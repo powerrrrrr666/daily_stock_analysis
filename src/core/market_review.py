@@ -384,6 +384,23 @@ def run_market_review(
                     wrapper_title=review_text["push_title"],
                 )
 
+                # 2026-12-04：这里是「重新生成复盘」时的推送内容。
+                # 昨天只修了 main.py 里复用缓存的分支，午间报告不走那条，
+                # 所以推出去仍是旧的大盘复盘。落盘和推送必须同源。
+                try:
+                    from src.services.debrief import render_debrief_markdown
+
+                    _debrief_md = render_debrief_markdown()
+                    if _debrief_md:
+                        report_content = _debrief_md
+                        logger.info(
+                            "[MarketReview] action=debrief_override_notify chars=%s",
+                            len(_debrief_md),
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("短线复盘渲染失败（推送）：%s: %s",
+                                   type(exc).__name__, exc)
+
                 send_kwargs: Dict[str, Any] = {
                     "email_send_to_all": True,
                     "route_type": "report",
