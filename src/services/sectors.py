@@ -797,9 +797,14 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                     f"（涨 {_matched_sec.get('up')}/跌 {_matched_sec.get('dn')}），短期承压")
             _low = forecast.get("range_low")
             if _low and price and price < _low:
-                # 现价已经跌到区间外面，再挂「偏强」就是自相矛盾
+                # 现价已经跌到区间外面，再挂「偏强…区间内运行」就是自相矛盾，
+                # 结论和表述一起改掉
+                _high = forecast.get("range_high") or "—"
                 forecast["bias"] = "🔻 转弱"
-                _notes.append(f"现价 {price:.{ETF_DIGITS}f} 已跌破区间下沿 {_low}，属于走弱状态")
+                _notes = [
+                    f"现价 {price:.{ETF_DIGITS}f} 已跌破区间下沿 {_low}，"
+                    f"**站回 {_low} 才算修复**；上方压力 {_high}"
+                ]
             forecast["note"] = "；".join(n for n in _notes if n)
 
             if watching:
