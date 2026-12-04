@@ -785,6 +785,23 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                                       min_loss=ETF_MIN_LOSS_FOR_ADD)
             forecast = _forecast_one(price, market, digits=ETF_DIGITS)
 
+            # 三维度本身会打架：均线还是多头（技术面偏强），但今天板块大跌、
+            # 资金流出（情绪面偏空），走势行只照抄技术面就会自相矛盾。
+            # 这里做一次一致性校正，把情绪面和价格位置补进结论里。
+            _name_for_match = info.get("name") or detail.get("name") or code
+            _matched_sec = _match_sector(_name_for_match, _sector_pool)
+            _notes = [forecast.get("note") or ""]
+            if _matched_sec and (_matched_sec.get("pct") or 0) <= -2:
+                _notes.append(
+                    f"但所属板块今日跌 {abs(_matched_sec['pct']):.1f}%"
+                    f"（涨 {_matched_sec.get('up')}/跌 {_matched_sec.get('dn')}），短期承压")
+            _low = forecast.get("range_low")
+            if _low and price and price < _low:
+                # 现价已经跌到区间外面，再挂「偏强」就是自相矛盾
+                forecast["bias"] = "🔻 转弱"
+                _notes.append(f"现价 {price:.{ETF_DIGITS}f} 已跌破区间下沿 {_low}，属于走弱状态")
+            forecast["note"] = "；".join(n for n in _notes if n)
+
             if watching:
                 # 已清仓：不做补仓、做T、止盈，只回答「什么时候能买回」
                 t_plan, tp, t_line = {"verdict": "—", "reason": "", "side": None}, {}, ""
@@ -847,7 +864,7 @@ def build_etf_positions(etf_positions: Optional[Dict[str, Dict[str, Any]]] = Non
                 "tp_line": tp.get("tp_line"),
                 "tp_reason": tp.get("tp_reason"),
                 # 三维度：技术面 / 情绪面 / 消息面
-                "mood_line": _mood_line(_match_sector(etf_name, _sector_pool)),
+                "mood_line": _mood_line(_matched_sec),
                 **thesis,
                 # 参考位
                 "ma5": market["ma5"],
