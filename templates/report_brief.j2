@@ -179,6 +179,11 @@
 {%- if duo %}{% set _ = bullets.append('- **多空**：' ~ duo|join('　')) %}{% endif %}
 
 ## {{ num_emoji[loop.index0] if loop.index0 < 10 else loop.index }} {{ e.stock_name }} {{ result.code }} ｜ {{ (signal_map or {}).get(result.code, {}).get('label') or e.signal_text }}
+{%- set _snap = result.market_snapshot or {} %}
+{%- set _pct = (_snap.get('pct_chg') or '0')|string|replace('%','')|float %}
+{%- if _pct >= 7 or _pct <= -7 %}
+> ⚡ **情绪股**：单日 {{ '%+.2f'|format(_pct) }}%，波动由资金和情绪主导，不能用「补仓摊薄」那套看。判断重点变成：是不是封板、封单占流通盘多少、次日竞价高开还是低开。均线支撑在这里参考价值有限。
+{%- endif %}
 
 现价 **{{ price or 'N/A' }}** 元{% if snap.get('pct_chg') %}（{{ snap.get('pct_chg') }}）{% endif %} ｜ 成交额 **{{ snap.get('amount') or 'N/A' }}** ｜ 换手率 {{ va.get('turnover_rate') or snap.get('turnover_rate') or 'N/A' }}% ｜ 振幅 {{ snap.get('amplitude') or 'N/A' }} ｜ 评分 {{ result.sentiment_score }}
 {%- set sig = (signal_map or {}).get(result.code) %}

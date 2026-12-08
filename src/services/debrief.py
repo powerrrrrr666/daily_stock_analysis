@@ -191,8 +191,76 @@ def _sector_clusters(pool: List[Dict[str, Any]], limit: int = 6) -> List[Dict[st
     return rows[:limit]
 
 
+def _seal_quality(item: Dict[str, Any]) -> Dict[str, Any]:
+    """封板质量 —— 三环里的「锁不锁」，也是唯一能自动算的一环。
+
+    三个维度交叉（来自游资跟踪的通用做法）：
+      1. 封单额 / 流通市值：绝对金额大会骗人，占比才说明锁仓力度
+      2. 首封时间：越早越强（9:30 前首封 = 竞价一字或快速秒板）
+      3. 炸板次数：炸一次说明有人砸，炸多次说明分歧大
+
+    另外两环（超大单资金结构、龙虎榜席位性质）需要 Level-2 和席位标签库，
+    现有数据源拿不到，如实标注「未覆盖」，不硬编。
+    """
+    fund = item.get("fund")            # 封单金额（元）
+    ltsz = item.get("ltsz")            # 流通市值（元）
+    fbt = item.get("fbt")              # 首封时间 HHMMSS
+    zbc = item.get("zbc")              # 炸板次数
+
+    ratio = None
+    if fund and ltsz:
+        ratio = fund / ltsz * 100
+
+    score = 0
+    if ratio is not None:
+        if ratio >= 3:
+            score += 2
+        elif ratio >= 1.5:
+            score += 1
+        elif ratio < 0.8:
+            score -= 2
+    try:
+        t = int(fbt or 0)
+        if t and t <= 93500:
+            score += 2
+        elif t and t <= 100000:
+            score += 1
+        elif t and t >= 133000:
+            score -= 1
+    except (TypeError, ValueError):
+        pass
+    try:
+        n = int(zbc or 0)
+        if n == 0:
+            score += 1
+        elif n >= 2:
+            score -= 2
+    except (TypeError, ValueError):
+        pass
+
+    if score >= 4:
+        level, tone = "强", "封单锁得实、封得早，主力没有明显出货动作"
+    elif score >= 2:
+        level, tone = "中", "封板成立，但锁仓力度一般"
+    elif score >= 0:
+        level, tone = "偏弱", "封单占比不高或封得偏晚，需要盯次日竞价"
+    else:
+        level, tone = "弱", "封单薄或炸板多，警惕散户封板、主力出货"
+
+    parts = []
+    if ratio is not None:
+        parts.append(f"封单/流通 {ratio:.1f}%")
+    if fbt:
+        hhmm = str(fbt).zfill(6)
+        parts.append(f"首封 {hhmm[:2]}:{hhmm[2:4]}")
+    if zbc is not None:
+        parts.append(f"炸板 {zbc} 次")
+    return {"level": level, "tone": tone, "detail": "　｜　".join(parts), "score": score}
+
+
 def _cycle_verdict(limit_up: int, limit_dn: int, height: int,
-                   advance: Optional[float], y_perf: Dict[str, Any]) -> Tuple[str, str]:
+                   advance: Optional[float], y_perf: Dict[str, Any],
+                   seal_score: int = 0) -> Tuple[str, str]:
     """情绪周期定位。返回 (阶段, 依据)。"""
     score = 0
     if limit_up >= _LIMIT_STRONG:
@@ -217,6 +285,12 @@ def _cycle_verdict(limit_up: int, limit_dn: int, height: int,
             score += 1
         elif y_perf["avg"] < -1:
             score -= 1
+    # 高度高但封板烂，是最典型的「假强」——高标靠尾盘偷袭或反复炸板堆出来，
+    # 次日大概率断板。这里直接扣分，不让连板数单独说了算。
+    if seal_score <= -2:
+        score -= 2
+    elif seal_score < 0:
+        score -= 1
 
     if score >= 5:
         stage = "主升"
@@ -372,8 +446,12 @@ def build_debrief(today: Optional[str] = None) -> Dict[str, Any]:
 
     y_perf = _yesterday_perf([it.get("c") for it in zt_yest]) if zt_yest else {}
 
+    top_item = max(zt_today, key=lambda x: int(x.get("lbc") or 1)) if zt_today else {}
+    seal = _seal_quality(top_item) if top_item else {}
+
     stage, stage_why = _cycle_verdict(
-        len(zt_today), len(dt_today), ladder.get("max", 0), advance, y_perf
+        len(zt_today), len(dt_today), ladder.get("max", 0), advance, y_perf,
+        seal.get("score", 0),
     )
     lines = _main_line(clusters)
 
@@ -397,6 +475,7 @@ def build_debrief(today: Optional[str] = None) -> Dict[str, Any]:
         "main_line": lines,
         "stage": stage,
         "stage_why": stage_why,
+        "seal": seal,
         "env_verdict": _env_verdict(indices, len(zt_today), len(dt_today), breadth),
         "changes": _changes(len(zt_today), len(zt_yest), ladder.get("max", 0),
                             max([int(it.get("lbc") or 1) for it in zt_yest] or [0]),
@@ -450,6 +529,9 @@ def render_debrief_markdown(today: Optional[str] = None) -> str:
         if y.get("limit_down"):
             tail = f"，{y['limit_down']} 只跌停（{y['worst'][1]} {y['worst'][0]:+.2f}%）"
         L.append(f"- 昨日涨停今日：均涨 **{y['avg']:+.2f}%**，{y['up']} 涨 {y['dn']} 跌{tail}")
+    seal = d.get("seal") or {}
+    if seal:
+        L.append(f"- 龙头封板：{seal.get('detail')} → **封板质量：{seal.get('level')}**")
     L.append(f"- **周期判断**：**{d['stage']}**——{d['stage_why']}")
     L.append("")
 
@@ -479,6 +561,9 @@ def render_debrief_markdown(today: Optional[str] = None) -> str:
     if ld:
         L.append(f"- **情绪龙头**：{ld['top_name']}（{ld['max']} 板，成交 {ld['top_amount']} 亿）"
                  f"——它的次日表现决定整个方向的情绪")
+        seal = d.get("seal") or {}
+        if seal:
+            L.append(f"  - 封板质量：**{seal['level']}**（{seal['detail']}）——{seal['tone']}")
     if main and main.get("multi_names"):
         L.append(f"- **梯队跟随**：{'、'.join(main['multi_names'])}（二板及以上）")
     if pseudo:
