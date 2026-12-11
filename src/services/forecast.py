@@ -101,6 +101,23 @@ def _market(result: Any) -> Dict[str, Optional[float]]:
     }
 
 
+def _money_line(code: str) -> str:
+    """主力资金流一句话。拿不到就返回空。"""
+    if not code:
+        return ""
+    try:
+        from src.services.moneyflow import fetch, judge
+
+        info = judge(fetch(code, 5))
+        if not info:
+            return ""
+        date = info.get("latest_date") or ""
+        tail = f"（截至 {date[5:]}）" if date else ""
+        return info["verdict"] + tail
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 # ---------------------------------------------------------------- 今日走势
 def _day_story(price: float, market: Dict[str, Optional[float]], digits: int = 2) -> str:
     """用一句话说清「今天为什么涨/跌」——看的是日内形态，不是均线。
@@ -296,6 +313,7 @@ def build_forecasts(results: List[Any], digits: int = 2) -> List[Dict[str, Any]]
             "name": getattr(result, "name", "") or "",
             "price": round(price, digits),
             "day_story": _day_story(price, market, digits=digits),
+            "money_line": _money_line(_norm_code(getattr(result, "code", ""))),
             **forecast,
         })
     # 偏强在前，偏弱在后

@@ -203,6 +203,10 @@
 **今日走势**：{{ fc.day_story }}
 
 {%- endif %}
+{%- if fc and fc.money_line %}
+**资金流向**：{{ fc.money_line }}
+
+{%- endif %}
 **走势预判**：{{ fc.bias }}　{{ fc.note }}
 
 - 判断依据：{{ fc.basis }}
