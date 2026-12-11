@@ -57,46 +57,66 @@ def fetch(code: str, days: int = 5) -> List[Dict[str, Any]]:
 
 
 def judge(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """按「超大单与主力是否同向 + 连续性」给结论。
+    """按「超大单 vs 大单是否同向 + 连续性」给结论。
 
     只输出方向和连续性，不报金额（口径不可信，见模块说明）。
+
+    2026-12-11 第一版的问题是：只看超大单和主力的符号是否一致，
+    结果 6 只股票里有 5 只都输出「同向流入但连续不足 3 日」——
+    等于没区分度。改成把超大单和大单拆开比：
+      两者同向流入 → 一致性买入
+      一进一出      → 分歧（谁在买谁在卖，比单纯方向更重要）
+      两者同向流出 → 一致性卖出
     """
     if not rows:
         return {}
 
     today = rows[0]
-    big = today["net"] - today["super"]        # 大单 ≈ 主力净额 - 超大单净额
-    same_dir = (today["super"] > 0) == (today["net"] > 0)
-    inflow = today["super"] > 0
+    super_ = today["super"]                 # 超大单
+    big = today["net"] - super_             # 大单 ≈ 主力净额 - 超大单净额
 
-    # 近 3 日连续性
-    recent = rows[:3]
-    same_sign = all((r["super"] > 0) == inflow for r in recent) if len(recent) >= 3 else None
-
-    if inflow:
-        if same_dir and same_sign:
-            verdict = "超大单与主力同向流入，且近 3 日连续——不是单日脉冲，属于持续性拿货"
-        elif same_dir:
-            verdict = "超大单与主力同向流入，但连续不足 3 日，先按单日脉冲看待"
-        else:
-            verdict = "超大单在买、大单在卖，两股力量对冲，方向不明"
+    if super_ > 0 and big > 0:
+        combo = "超大单和大单一起买"
+        strength = "一致买入"
+    elif super_ < 0 and big < 0:
+        combo = "超大单和大单一起卖"
+        strength = "一致卖出"
+    elif super_ > 0 >= big:
+        combo = "超大单在买、大单在卖，两股力量对冲"
+        strength = "分歧"
     else:
-        if same_dir and same_sign:
-            verdict = "超大单与主力同向流出，且近 3 日连续——资金在持续撤"
-        elif same_dir:
-            verdict = "超大单与主力同向流出，尚属单日行为"
+        combo = "超大单在卖、大单在接，有人在出有人接"
+        strength = "分歧"
+
+    # 5 日累计：数净流入/净流出的天数，比单日信号稳
+    inflow_days = sum(1 for r in rows if r["super"] > 0)
+    total = len(rows)
+    recent3 = rows[:3]
+    streak = sum(1 for r in recent3 if r["super"] > 0)
+
+    if strength == "一致买入":
+        if streak >= 3:
+            verdict = f"{combo}，近 3 日连续——属于持续性拿货，不是脉冲"
+        elif inflow_days >= 3:
+            verdict = f"{combo}，近 {total} 日有 {inflow_days} 天净流入——偏持续"
         else:
-            verdict = "超大单在卖、大单在接，有人在出货有人接盘"
+            verdict = f"{combo}，但连续性不足（近 {total} 日仅 {inflow_days} 天流入）——按单日脉冲看待"
+    elif strength == "一致卖出":
+        if streak == 0:
+            verdict = f"{combo}，近 3 日全在流出——资金在持续撤"
+        else:
+            verdict = f"{combo}，近 {total} 日有 {inflow_days} 天流入——卖出尚未形成一致"
+    else:
+        verdict = f"{combo}，方向不明，等两者同步再看"
 
     return {
         "latest_date": today.get("date") or "",
-        "inflow": inflow,
-        "same_dir": same_dir,
-        "continuous": same_sign,
+        "inflow": super_ > 0,
+        "strength": strength,
         "verdict": verdict,
-        "days": len(rows),
-        # 只在内部用于排名/排序，不对外展示
-        "super": today["super"],
+        "days": total,
+        "inflow_days": inflow_days,
+        "super": super_,
         "net": today["net"],
         "big": big,
     }
